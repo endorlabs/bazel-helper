@@ -1,0 +1,16 @@
+# BUILD for the {RULE_CLASS} custom Endor SCA aspect.
+#
+# This BUILD file's mere presence makes the aspect label loadable by endorctl:
+#   //.endorctl/aspects/custom/{ECOSYSTEM}/{RULE_CLASS}:{RULE_CLASS}.bzl%endor_resolve_dependencies
+#
+# The load + test_suite below require bazel_skylib. EMIT THEM ONLY IF skylib is in the workspace
+# (grep MODULE.bazel and WORKSPACE for bazel_skylib). If skylib is absent, delete both lines and
+# keep just the package()/exports_files — the aspect still works without the test.
+
+load(":{RULE_CLASS}_test.bzl", "{RULE_CLASS}_test_suite")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["{RULE_CLASS}.bzl"])
+
+{RULE_CLASS}_test_suite(name = "{RULE_CLASS}_test")

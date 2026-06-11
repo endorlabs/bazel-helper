@@ -1,0 +1,23 @@
+[
+  {"query": "our endorctl bazel scan finishes but the SBOM is empty for our //tools/cli:cli target — it's a custom rule called `endor_go_binary` that endorctl doesn't know about. can you make it pick up the deps?", "should_trigger": true},
+  {"query": "add aspect support for the rust_shared_library rule class so our scans resolve cargo deps", "should_trigger": true},
+  {"query": "write a custom endor aspect for our `kt_jvm_library` targets", "should_trigger": true},
+  {"query": "endorctl says 'target with rule class swift_compiler_library is not supported for aspect execution'. how do I support it?", "should_trigger": true},
+  {"query": "we have a homegrown bazel macro that wraps py_library; the dependency graph endorctl produces is missing everything under it. need it to emit dependency_metadata json", "should_trigger": true},
+  {"query": "i want to treat rules_go as a custom rule and write my own aspect under .endorctl/aspects/custom instead of using the built-in one", "should_trigger": true},
+  {"query": "generate the .bzl aspect + BUILD + test so endorctl can resolve dependencies for our proprietary `acme_service` rule, and make sure it doesn't rely on external_target_json", "should_trigger": true},
+  {"query": "our internal `go_grpc_library` rule isn't producing a package version in the endor scan — build the aspect to fix that", "should_trigger": true},
+  {"query": "the bazel sca scan only sees 3 of our npm deps; we use a custom js bundling rule. can you author an aspect that walks the full graph?", "should_trigger": true},
+  {"query": "help me add a custom Bazel aspect to endorctl for the `cc_proto_library` rule class on a single target so I can validate it locally first", "should_trigger": true},
+
+  {"query": "endorctl api list -r DependencyMetadata for namespace acme.prod is returning 500s, can you help me fix the filter", "should_trigger": false},
+  {"query": "scan my repo with endorctl — it's a plain Maven project, here's the pom.xml in the root", "should_trigger": false},
+  {"query": "the built-in rules_go aspect in src/bazel/aspects/golang is computing the wrong version for vendored deps, can you fix the monorepo aspect", "should_trigger": false},
+  {"query": "write a gazelle extension / bazel macro that generates go_library targets for our proto files", "should_trigger": false},
+  {"query": "my `bazel build //...` is failing with a 'no such attribute deps in rule' error, what's wrong with my BUILD file", "should_trigger": false},
+  {"query": "what's the difference between resolved_dependencies and unresolved_dependencies in an Endor PackageVersion?", "should_trigger": false},
+  {"query": "explain how bazel aspects propagate via attr_aspects, I'm learning starlark", "should_trigger": false},
+  {"query": "set up a custom endorctl policy that flags phantom dependencies on our bazel projects", "should_trigger": false},
+  {"query": "convert our WORKSPACE-based repo to bzlmod and migrate the go_deps extension", "should_trigger": false},
+  {"query": "endorctl isn't authenticating to staging — `token does not match user state`, how do I get a fresh token", "should_trigger": false}
+]

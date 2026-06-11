@@ -1,0 +1,9 @@
+package(default_visibility = ["//visibility:public"])
+
+# exports_files (not bzl_library) is what makes these loadable from the per-rule aspects.
+# Deliberately skylib-free so the aspect works in workspaces that don't depend on bazel_skylib;
+# the optional unittest target lives in each per-rule BUILD and is only emitted when skylib exists.
+exports_files([
+    "provider.bzl",
+    "utils.bzl",
+])

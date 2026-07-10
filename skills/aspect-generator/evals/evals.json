@@ -1,5 +1,5 @@
 {
-  "skill_name": "bazel-custom-aspect",
+  "skill_name": "aspect-generator",
   "notes": "Behavioral evals. They run `bazel`/`endorctl` inside a single workspace, which serializes on one Bazel server lock — do NOT run these as parallel subagents in the same checkout; run serially or give each an isolated worktree. Assertion field name is `assertions` to match this environment's skill-creator runner (grading.json uses text/passed/evidence). Baselines were dogfooded against the Endor monorepo: go //src/golang/internal.endor.ai/x/pluginclient/pom:pom, java //src/java:endoragent, js //src/node/pythoncg:pythoncg. Description-triggering accuracy is measured separately by evals/trigger-eval.json.",
   "evals": [
     {

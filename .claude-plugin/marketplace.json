@@ -1,0 +1,14 @@
+{
+  "name": "bazel-helper",
+  "owner": { "name": "Endor Labs" },
+  "plugins": [
+    {
+      "name": "aspect-generator",
+      "source": {
+        "source": "url",
+        "url": "git@github.com:endorlabs/bazel-helper.git",
+        "ref": "v0.1.0"
+      }
+    }
+  ]
+}

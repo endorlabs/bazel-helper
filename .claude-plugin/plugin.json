@@ -1,6 +1,8 @@
 {
   "name": "aspect-generator",
-  "description": "Build Endor Labs custom Bazel SCA aspects so endorctl can resolve dependencies for unsupported rule classes.",
+  "description": "Builds Endor Labs custom Bazel SCA aspects so endorctl can resolve dependencies for unsupported Bazel rule classes.",
   "version": "0.1.0",
-  "author": { "name": "Endor Labs" }
+  "author": {
+    "name": "Endor Labs"
+  }
 }

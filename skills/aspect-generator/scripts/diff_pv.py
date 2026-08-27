@@ -20,13 +20,48 @@ import json
 import sys
 
 
+# PackageVersion.spec.unresolved_dependencies is a REPEATED PackageVersionDependency (a JSON list),
+# while spec.resolved_dependencies is a Bom message whose deps hang off a "dependencies" key.
+# Treating both as the latter made the unresolved comparison always report 0 == 0, i.e. "identical"
+# for any two scans. Handle both shapes.
+def _dep_list(pv, field):
+    raw = pv.get("spec", {}).get(field)
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, dict):
+        deps = raw.get("dependencies", [])
+        if isinstance(deps, dict):  # map<name, dep> form
+            return list(deps.values())
+        return deps
+    return []
+
+
+# A PackageVersionDependency wraps its coordinates in a per-ecosystem block
+# (e.g. {"maven": {"group_id": ..., "artifact_id": ...}}), so there is no top-level "name".
+_ECOSYSTEM_KEYS = ("maven", "go", "npm", "pypi", "cargo", "swift", "nuget", "gem", "hex")
+
+
+def _dep_key(d):
+    if not isinstance(d, dict):
+        return str(d)
+    for k in ("name", "package", "purl"):
+        if d.get(k):
+            return str(d[k])
+    for eco in _ECOSYSTEM_KEYS:
+        block = d.get(eco)
+        if isinstance(block, dict):
+            parts = [
+                block.get("group_id"), block.get("artifact_id"), block.get("package"),
+                block.get("name"), block.get("crate"), block.get("module"),
+            ]
+            coord = ":".join(str(x) for x in parts if x)
+            if coord:
+                return "{}:{}".format(eco, coord)
+    return json.dumps(d, sort_keys=True)
+
+
 def dep_names(pv, field):
-    spec = pv.get("spec", {}).get(field, {})
-    deps = spec.get("dependencies", []) if isinstance(spec, dict) else []
-    out = set()
-    for d in deps:
-        out.add(d.get("name") or d.get("package") or json.dumps(d, sort_keys=True))
-    return out
+    return {_dep_key(d) for d in _dep_list(pv, field)}
 
 
 def graph(pv):
@@ -48,17 +83,42 @@ def _print_diff(label, a_set, b_set, limit=10):
         print(f"   ... +{len(only_b) - limit} more B-only")
 
 
+def _load(path):
+    """Parse a PackageVersion JSON, tolerating endorctl's upgrade banner on stdout."""
+    with open(path) as fh:
+        text = fh.read()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        if start == -1:
+            sys.exit(f"{path}: no JSON object found")
+        try:
+            return json.loads(text[start:])
+        except json.JSONDecodeError as exc:
+            sys.exit(f"{path}: not valid JSON ({exc}); strip any endorctl banner lines")
+
+
 def main(a_path, b_path):
-    a = json.load(open(a_path))
-    b = json.load(open(b_path))
+    a = _load(a_path)
+    b = _load(b_path)
     print(f"A: {a.get('meta', {}).get('name', '?')}")
     print(f"B: {b.get('meta', {}).get('name', '?')}\n")
+    differed = False
     for field in ("resolved_dependencies", "unresolved_dependencies"):
-        _print_diff(field, dep_names(a, field), dep_names(b, field))
+        a_set, b_set = dep_names(a, field), dep_names(b, field)
+        _print_diff(field, a_set, b_set)
+        if a_set != b_set:
+            differed = True
+        if not a_set and not b_set:
+            print(f"   (both sides empty for {field} — check the capture actually contains it)")
     print(f"\n== dependency_graph nodes: A={len(graph(a))} B={len(graph(b))}")
+    if len(graph(a)) != len(graph(b)):
+        differed = True
+    return 1 if differed else 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit("usage: diff_pv.py <packageversion_a.json> <packageversion_b.json>")
-    main(sys.argv[1], sys.argv[2])
+    sys.exit(main(sys.argv[1], sys.argv[2]))

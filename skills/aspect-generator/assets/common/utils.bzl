@@ -64,11 +64,19 @@ def _compute_package_version_name(label_str):
     return name if name else "root"
 
 def _to_iterable(obj):
+    """Normalize an attribute value to something iterable.
+
+    Uses a DENYLIST, not an allowlist: label attributes come in several container shapes and a
+    missed container gets wrapped as `[container]`, whose single element then fails the `Target`
+    check in `_collect_dependency_files` and is dropped silently. `attr.label_keyed_string_dict`
+    (e.g. the link attrs of `npm_package_store`) is the case that matters — iterating the dict
+    yields its Target keys. Mirrors `shared/utils.bzl` in the Endor monorepo.
+    """
     if not obj:
         return []
-    if type(obj) in ("list", "tuple", "depset"):
-        return obj
-    return [obj]
+    if type(obj) not in ("list", "tuple", "dict", "set", "depset"):
+        return [obj]
+    return obj
 
 def _get_dependency_list(deps):
     """Map a list of dependency Targets to their normalized label strings (the graph edges)."""
@@ -98,11 +106,41 @@ def _collect_files_from_all_attrs(rule_attr):
     Because the aspect propagates with `attr_aspects = ["*"]`, dependency files can be reached
     through attributes other than the ones we treat as graph edges. Sweeping all attributes here
     keeps the collected subtree complete regardless of which attribute a child hangs off of.
+
+    Prefer `collect_depsets_from_all_attrs` in aspect implementations: this variant flattens with
+    `.to_list()` at every node, which is quadratic over the graph.
     """
     files = []
     for attr_name in dir(rule_attr):
         files += _collect_dependency_files(getattr(rule_attr, attr_name))
     return files
+
+def _collect_dependency_depsets(nodes):
+    """Gather children's `endor_sca_info` depsets WITHOUT flattening them.
+
+    Returned depsets are meant for the `transitive` argument of a new `depset`, so each node adds
+    only its own file and lets Bazel share the children's already-built depsets.
+    """
+    depsets = []
+    for node in _to_iterable(nodes):
+        if type(node) != "Target":
+            continue
+        if OutputGroupInfo in node and hasattr(node[OutputGroupInfo], "endor_sca_info"):
+            depsets.append(node[OutputGroupInfo].endor_sca_info)
+    return depsets
+
+def _collect_depsets_from_all_attrs(rule_attr):
+    """`_collect_files_from_all_attrs`, but returning unflattened depsets.
+
+    Each node's own output group is then `depset([output_file], transitive = <these>)`, which keeps
+    collection linear in the graph instead of re-flattening every subtree at every node. This is
+    what the shipped Endor aspects do (`get_dependency_file_depsets` in the monorepo's
+    `shared/utils.bzl`), and it matters here because `attr_aspects = ["*"]` visits every node.
+    """
+    depsets = []
+    for attr_name in dir(rule_attr):
+        depsets += _collect_dependency_depsets(getattr(rule_attr, attr_name))
+    return depsets
 
 # Public API.
 normalize_label_str = _normalize_label_str
@@ -112,9 +150,12 @@ compute_package_version_name = _compute_package_version_name
 get_dependency_list = _get_dependency_list
 collect_dependency_files = _collect_dependency_files
 collect_files_from_all_attrs = _collect_files_from_all_attrs
+collect_dependency_depsets = _collect_dependency_depsets
+collect_depsets_from_all_attrs = _collect_depsets_from_all_attrs
 
 # Test-only exports (pure functions; do not consume outside tests).
 normalize_label_str_for_test = _normalize_label_str
 is_internal_target_for_test = _is_internal_target
 create_purl_for_test = _create_purl
 compute_package_version_name_for_test = _compute_package_version_name
+to_iterable_for_test = _to_iterable

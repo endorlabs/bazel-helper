@@ -1,5 +1,16 @@
 # Classifying a rule class's attributes
 
+## Contents
+
+- [Name attribute, by ecosystem](#name-attribute-by-ecosystem)
+- [Version attribute, by pattern](#version-attribute-by-pattern)
+- [Dependency-edge attributes](#dependency-edge-attributes)
+- [Ecosystem directory → purl type](#ecosystem-directory--purl-type)
+- [golang versioning via `json_go_mod`](#golang-versioning-via-json_go_mod-not-a-side-channel)
+- [Diff-tested caveats](#diff-tested-caveats-validated-against-normal-endorctl-scans)
+- [Unique node inventory](#unique-node-inventory-guard-against-dropping-legit-nodes)
+- [When you can't classify](#when-you-cant-classify)
+
 After Phase-1 discovery you have, for the target's rule class, the attribute names and their printed
 values. Decide which signal produces each part of the purl and the dependency edges. There is no
 universal mapping — rules name things differently — so reason from the values you actually saw, using
@@ -51,21 +62,27 @@ template:
   child's JSON is dropped even if it hangs off an unusual edge. Over-collecting files is harmless;
   under-collecting truncates the graph.
 
-## Ecosystem → purl type
+## Ecosystem directory → purl type
 
-`_ECOSYSTEM` is both the directory name and the purl type:
+`_ECOSYSTEM` in the template is the **purl type**, which is *not* the directory name for most
+ecosystems. The directory name only tells endorctl the target's language; the purl type is chosen
+by the aspect, and endorctl recognises only the six values in the right-hand column:
 
-| ecosystem dir | purl type | example purl                          |
-|---------------|-----------|---------------------------------------|
-| `golang`      | `golang`  | `pkg:golang/github.com/x/y@v1.2.3`    |
-| `rust`        | `cargo`   | `pkg:cargo/serde@1.0.0`               |
-| `python`      | `pypi`    | `pkg:pypi/requests@2.31.0`            |
-| `java`/`scala`| `maven`   | `pkg:maven/com.google.guava/guava@33` |
-| `javascript`  | `npm`     | `pkg:npm/lodash@4.17.21`              |
-| `swift`       | `swift`   | `pkg:swift/Alamofire@5.8.0`           |
+| ecosystem dir            | purl type | example purl                          |
+|--------------------------|-----------|---------------------------------------|
+| `golang` / `go`          | `golang`  | `pkg:golang/github.com/x/y@v1.2.3`    |
+| `rust`                   | `cargo`   | `pkg:cargo/serde@1.0.0`               |
+| `python`                 | `pypi`    | `pkg:pypi/requests@2.31.0`            |
+| `java`/`scala`/`kotlin`  | `maven`   | `pkg:maven/com.google.guava/guava@33` |
+| `javascript`             | `npm`     | `pkg:npm/lodash@4.17.21`              |
+| `swift`                  | `swift`   | `pkg:swift/Alamofire@5.8.0`           |
 
-(`create_purl` takes the ecosystem string directly; for maven the name is conventionally
-`group/artifact`.)
+Only `golang` and `swift` share a name with their directory. Setting `_ECOSYSTEM` to the directory
+name for the others emits an unrecognised purl type; for maven it also collapses every artifact of
+a hub repo like `@@maven` into one graph node. See `endorctl-contract.md` §7.
+
+(`create_purl` takes the purl type directly; for maven the name is conventionally `group/artifact`,
+which endorctl re-reads as `group:artifact`.)
 
 ## golang versioning via `json_go_mod` (not a side channel)
 
@@ -88,7 +105,10 @@ def _version_from_go_mod(name, json_go_mod, ref):
     return ref
 ```
 
-For golang, also declare the `json_go_mod` attr, set `_EDGE_ATTRS` to `["embed", "deps", "compilers"]`
+For golang you must do all three: declare the `json_go_mod` attr, **replace the template's
+`_extract_version` with the walk-up above and thread `ctx.attr.json_go_mod` into it from `_impl`**
+(declaring the attr alone leaves every external pinned to `ref` — failure mode 3 below), set
+`_EDGE_ATTRS` to `["embed", "deps", "compilers"]`
 (a go_binary's package hangs off `embed`, not `deps`), and use `ref` directly for internal targets.
 Other ecosystems whose version is only on a repository rule should treat that as an unresolvable gap
 (below) unless an equivalent injected map exists.
@@ -110,8 +130,13 @@ Diffing a custom-aspect scan against a normal OSS-aspect scan (`PackageVersion.r
    real coordinate (no `maven_coordinates` tag, no `package`/`version` attr — i.e. the name only came
    from the label fallback) is tooling, not a dependency — skip it. This took the java example 7 → 4,
    exactly matching the OSS scan (`asm@9.8`, `javassist@3.29.2-GA`, plus the two first-party nodes).
-   Rule of thumb: emit a node only when it's first-party OR carries a genuine coordinate; otherwise
-   collect its children's files but emit no node.
+   Rule of thumb: a node is a real package when it's first-party OR carries a genuine coordinate.
+   For a reachable node that is neither, **emit the node with `purl = ""` and `hide = True`, keeping
+   its edges** — do not emit nothing. endorctl expands a hidden node into its dependencies and
+   rewires its importers, so the real packages underneath stay reachable; emitting no node leaves
+   the parent's edge pointing at a label with no node and orphans that whole subtree. This is what
+   the shipped OSS aspects do (`hide_node = not name`). Never gate out the scanned target itself —
+   endorctl hard-fails when the root's own node is absent (`endorctl-contract.md` §6).
 
 2. **Edge under-collection (incompleteness).** If `_EDGE_ATTRS` misses an attribute linking
    transitive nodes, the graph silently truncates. A js_binary scan resolved 13 deps where the OSS
@@ -130,7 +155,7 @@ heuristic, so it can wrongly exclude a real package. Before finalizing, build th
 inventory of every node the `*` traversal reached — keyed by label — from the discovery output:
 
 ```bash
-grep '^.*ENDOR_DISCOVERY|kind=' discovery.log | sed 's/.*ENDOR_DISCOVERY|//' | sort -u
+scripts/inventory.sh <target> > /tmp/inventory.txt
 ```
 
 Diff it against the labels your aspect emitted (`original_label` in the produced JSON). Every node in

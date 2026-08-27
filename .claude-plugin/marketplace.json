@@ -1,6 +1,8 @@
 {
   "name": "bazel-helper",
-  "owner": { "name": "Endor Labs" },
+  "owner": {
+    "name": "Endor Labs"
+  },
   "plugins": [
     {
       "name": "aspect-generator",
@@ -8,7 +10,8 @@
         "source": "url",
         "url": "git@github.com:endorlabs/bazel-helper.git",
         "ref": "v0.1.0"
-      }
+      },
+      "description": "Builds Endor Labs custom Bazel SCA aspects so endorctl can resolve dependencies for unsupported Bazel rule classes."
     }
   ]
 }

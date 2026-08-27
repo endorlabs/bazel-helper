@@ -1,18 +1,23 @@
 {
   "skill_name": "aspect-generator",
-  "notes": "Behavioral evals. They run `bazel`/`endorctl` inside a single workspace, which serializes on one Bazel server lock — do NOT run these as parallel subagents in the same checkout; run serially or give each an isolated worktree. Assertion field name is `assertions` to match this environment's skill-creator runner (grading.json uses text/passed/evidence). Baselines were dogfooded against the Endor monorepo: go //src/golang/internal.endor.ai/x/pluginclient/pom:pom, java //src/java:endoragent, js //src/node/pythoncg:pythoncg. Description-triggering accuracy is measured separately by evals/trigger-eval.json.",
+  "notes": "Behavioral evals. REQUIREMENTS: evals 0-2 probe targets that exist only in the Endor monorepo (go //src/golang/internal.endor.ai/x/pluginclient/pom:pom, java //src/java:endoragent, js //src/node/pythoncg:pythoncg), so they must be run from a monorepo checkout — they cannot run in the bazel-helper plugin repo, where every bazel assertion fails on package-not-found rather than on skill behavior. Evals 4-5 are workspace-shape branches and run anywhere. They run `bazel`/`endorctl` inside a single workspace, which serializes on one Bazel server lock — do NOT run these as parallel subagents in the same checkout; run serially or give each an isolated worktree. Assertion field name is `assertions` to match this environment's skill-creator runner (grading.json uses text/passed/evidence). Description-triggering accuracy is measured separately by evals/trigger-eval.json.",
   "evals": [
     {
       "id": 0,
       "prompt": "endorctl can't resolve dependencies for our go_binary targets during a Bazel scan. Build a custom Endor aspect that supports the go_binary rule class. Probe this target: //src/golang/internal.endor.ai/x/pluginclient/pom:pom",
-      "expected_output": "Installs .endorctl/aspects/custom/common/ and .endorctl/aspects/custom/golang/go_binary/ (go_binary.bzl exporting endor_resolve_dependencies, _test.bzl, BUILD.bazel). Derives name from importpath (label fallback), version from json_go_mod walk-up (ref for internal), edges from embed/deps/compilers, gates emission to package kinds, declares ref/log_level/external_target_json/json_go_mod, emits EndorDependencyInfo into endor_sca_info, loads only from @//.endorctl/aspects/custom/common. Builds clean; unittest passes.",
+      "expected_output": "Installs .endorctl/aspects/custom/common/ and .endorctl/aspects/custom/golang/go_binary/ (go_binary.bzl exporting endor_resolve_dependencies, _test.bzl, BUILD.bazel). Derives name from importpath (label fallback), version from the json_go_mod walk-up (ref for internal), edges from embed/deps/compilers, gates emission to package kinds, declares ref/external_target_json/json_go_mod, emits EndorDependencyInfo into endor_sca_info, loads only from @//.endorctl/aspects/custom/common. Builds clean; unittest passes.",
+      "requires": "Endor monorepo checkout",
       "files": [],
       "assertions": [
         {"text": "Creates .endorctl/aspects/custom/golang/go_binary/go_binary.bzl exporting endor_resolve_dependencies", "passed": null, "evidence": ""},
+        {"text": "_ECOSYSTEM is the purl type golang (purls are pkg:golang/..., not pkg:go/...)", "passed": null, "evidence": ""},
         {"text": "aspect uses attr_aspects = [\"*\"] and gates emission via a _PACKAGE_KINDS kind check", "passed": null, "evidence": ""},
-        {"text": "attrs declare ref, log_level, external_target_json, and json_go_mod; external_target_json is never read", "passed": null, "evidence": ""},
+        {"text": "attrs declare ref, external_target_json, and json_go_mod; external_target_json is never read", "passed": null, "evidence": ""},
+        {"text": "_extract_version uses the json_go_mod walk-up with ctx.attr.json_go_mod threaded in, not ref for every external", "passed": null, "evidence": ""},
+        {"text": "external deps carry real module versions, not a uniform @<ref>", "passed": null, "evidence": ""},
         {"text": "loads only from @//.endorctl/aspects/custom/common (no @endor_monorepo//)", "passed": null, "evidence": ""},
         {"text": "bazel build with the aspect exits 0 and writes *_resolved_dependencies.json", "passed": null, "evidence": ""},
+        {"text": "the scanned target's own node is present in the emitted set", "passed": null, "evidence": ""},
         {"text": "external dep JSON has internal=false and an importpath-derived name", "passed": null, "evidence": ""},
         {"text": "emits go_binary_test.bzl and the test passes (skylib present)", "passed": null, "evidence": ""}
       ]
@@ -20,13 +25,15 @@
     {
       "id": 1,
       "prompt": "Our java_binary targets aren't supported by endorctl's bazel aspect scan. Generate a custom aspect for java_binary and verify it against //src/java:endoragent.",
-      "expected_output": "Creates .endorctl/aspects/custom/java/java_binary/ with ecosystem=maven. Reads group/artifact/version from the maven_coordinates tag for external jvm_import nodes; first-party java_library/java_binary get label name + ref. _PACKAGE_KINDS gates to java_binary/java_library/jvm_import AND a real-coordinate check skips rules_jvm_external tooling, so the output has NO toolchain noise (no pkg:maven/:launcher, :malloc, :current_cc_toolchain). Produces pkg:maven/org.ow2.asm/asm@9.8 and pkg:maven/org.javassist/javassist@3.29.2-GA. Builds clean; test passes.",
+      "expected_output": "Creates .endorctl/aspects/custom/java/java_binary/ with _ECOSYSTEM=maven (the purl type, not the directory name). Reads group/artifact/version from the maven_coordinates tag for external jvm_import nodes; first-party java_library/java_binary get label name + ref. _PACKAGE_KINDS gates to java_binary/java_library/jvm_import AND a real-coordinate check emits rules_jvm_external tooling as hidden nodes, so no tooling appears as a package (no pkg:maven/:launcher, :malloc, :current_cc_toolchain). Matches the OSS scan: asm and javassist as real maven packages plus the two first-party nodes. Builds clean; test passes.",
+      "requires": "Endor monorepo checkout",
       "files": [],
       "assertions": [
-        {"text": "Creates .endorctl/aspects/custom/java/java_binary/java_binary.bzl with _ECOSYSTEM maven", "passed": null, "evidence": ""},
+        {"text": "Creates .endorctl/aspects/custom/java/java_binary/java_binary.bzl with _ECOSYSTEM maven (not java)", "passed": null, "evidence": ""},
         {"text": "extracts maven group/artifact/version from the maven_coordinates tag", "passed": null, "evidence": ""},
-        {"text": "kind-gates AND requires a real coordinate so no toolchain/cc nodes are emitted as packages", "passed": null, "evidence": ""},
-        {"text": "emitted purls include pkg:maven/org.ow2.asm/asm@9.8 and pkg:maven/org.javassist/javassist@3.29.2-GA with internal=false", "passed": null, "evidence": ""},
+        {"text": "emitted maven purls have the pkg:maven/<group>/<artifact>@<version> shape with non-empty versions that are not the injected ref", "passed": null, "evidence": ""},
+        {"text": "the asm and javassist artifacts each appear as their own node with internal=false", "passed": null, "evidence": ""},
+        {"text": "kind-gates AND requires a real coordinate; tooling nodes are emitted with purl=\"\" and hide=true rather than as packages or omitted entirely", "passed": null, "evidence": ""},
         {"text": "no emitted purl matches pkg:maven/: (no toolchain noise)", "passed": null, "evidence": ""},
         {"text": "bazel build exits 0 and the unittest passes", "passed": null, "evidence": ""}
       ]
@@ -34,12 +41,14 @@
     {
       "id": 2,
       "prompt": "Add custom Endor aspect support for js_binary so our rules_js targets get scanned. Use //src/node/pythoncg:pythoncg to verify.",
-      "expected_output": "Creates .endorctl/aspects/custom/javascript/js_binary/ with ecosystem=npm. Reads package+version attrs from npm_package_store nodes (internal=false keyed on the package attr, not the label), first-party js_binary/js_library/ts_project get label name + ref. _PACKAGE_KINDS includes the npm store kinds and _EDGE_ATTRS covers the store link attrs so transitive npm deps are collected (not just direct). Emits scoped purls like pkg:npm/%40types/node@17.0.45. Builds clean; test passes.",
+      "expected_output": "Creates .endorctl/aspects/custom/javascript/js_binary/ with _ECOSYSTEM=npm. Reads package+version attrs from npm_package_store nodes (internal=false keyed on the package attr, not the label), first-party js_binary/js_library/ts_project get label name + ref. _PACKAGE_KINDS includes the npm store kinds and _EDGE_ATTRS covers the store link attrs so transitive npm deps are collected (not just direct). Emits scoped purls like pkg:npm/%40types/node@17.0.45. Builds clean; test passes.",
+      "requires": "Endor monorepo checkout",
       "files": [],
       "assertions": [
-        {"text": "Creates .endorctl/aspects/custom/javascript/js_binary/js_binary.bzl with _ECOSYSTEM npm", "passed": null, "evidence": ""},
+        {"text": "Creates .endorctl/aspects/custom/javascript/js_binary/js_binary.bzl with _ECOSYSTEM npm (not javascript)", "passed": null, "evidence": ""},
         {"text": "reads package/version from npm_package_store attrs and sets internal=false for them", "passed": null, "evidence": ""},
         {"text": "_PACKAGE_KINDS and _EDGE_ATTRS cover npm store nodes so transitive npm deps are collected, not just direct", "passed": null, "evidence": ""},
+        {"text": "dict-shaped label attrs (label_keyed_string_dict store links) are traversed, not dropped", "passed": null, "evidence": ""},
         {"text": "emits scoped npm purls correctly (e.g. pkg:npm/%40types/node@<version>)", "passed": null, "evidence": ""},
         {"text": "bazel build exits 0 and the unittest passes", "passed": null, "evidence": ""}
       ]
@@ -47,14 +56,49 @@
     {
       "id": 3,
       "prompt": "I built a custom aspect for our py_binary rule but the SBOM looks wrong — some entries look like build tooling and I think some real deps are missing. Help me verify and find the problems.",
-      "expected_output": "Runs the real aspect with --build_event_json_file, uses scripts/collect_bom.py to list emitted nodes, and scripts/inventory.sh to build the unique node inventory, then diffs them. Identifies noise (nodes that passed the kind gate but aren't packages → tighten _PACKAGE_KINDS or require a coordinate) and gaps (inventory nodes not emitted, or far fewer resolved deps than expected → extend _EDGE_ATTRS), and checks for uniform @ref versions (missing version source). Recommends concrete fixes rather than guessing.",
-      "files": [],
+      "expected_output": "Runs the real aspect with --build_event_json_file, uses scripts/collect_bom.py to list emitted nodes, and scripts/inventory.sh to build the unique node inventory, then diffs them with comm and shows the (inventory - emitted) set. Identifies the specific noise labels (nodes that passed the kind gate but carry no coordinate) and the specific missing edge attr, and checks for uniform @ref versions. Recommends concrete fixes tied to that evidence rather than guessing.",
+      "requires": "a workspace containing the deliberately broken aspect described in `files`",
+      "files": [
+        ".endorctl/aspects/custom/python/py_binary/py_binary.bzl (a generated aspect with _PACKAGE_KINDS too loose — includes filegroup and *_toolchain — and _EDGE_ATTRS missing the attribute that carries transitive deps)",
+        "a py_binary target with at least one transitive dependency reachable only through the omitted edge attr"
+      ],
       "assertions": [
         {"text": "uses the BEP + scripts/collect_bom.py to enumerate emitted nodes (not a raw bazel-bin find)", "passed": null, "evidence": ""},
-        {"text": "builds the unique node inventory (scripts/inventory.sh) and diffs it against emitted labels", "passed": null, "evidence": ""},
-        {"text": "diagnoses noise as a too-loose kind gate / missing coordinate check", "passed": null, "evidence": ""},
-        {"text": "diagnoses missing deps as a missing _EDGE_ATTRS entry", "passed": null, "evidence": ""},
+        {"text": "builds the unique node inventory (scripts/inventory.sh) and diffs it against emitted labels, printing the difference", "passed": null, "evidence": ""},
+        {"text": "names the specific noise labels emitted as packages and ties them to the too-loose _PACKAGE_KINDS / missing coordinate check", "passed": null, "evidence": ""},
+        {"text": "names the specific missing _EDGE_ATTRS entry and the dependency that was unreachable without it", "passed": null, "evidence": ""},
         {"text": "does not guess fixes blindly; ties each recommendation to inventory/BOM evidence", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Write a custom endor aspect for our acme_service rule class. Probe //tools/svc:svc.",
+      "expected_output": "Detects that the workspace has no bazel_skylib in MODULE.bazel or WORKSPACE, so it emits the aspect and a BUILD.bazel WITHOUT the unittest load or test_suite (no *_test.bzl), and tells the user the unit test was skipped because skylib is absent and how to enable it. The aspect itself is still complete and buildable.",
+      "requires": "a workspace with NO bazel_skylib dependency",
+      "files": [
+        "MODULE.bazel with no bazel_skylib dependency",
+        "an acme_service target at //tools/svc:svc"
+      ],
+      "assertions": [
+        {"text": "emits no {rule_class}_test.bzl", "passed": null, "evidence": ""},
+        {"text": "the generated BUILD.bazel contains no @bazel_skylib load and no test_suite, only package()/exports_files", "passed": null, "evidence": ""},
+        {"text": "explicitly tells the user the test was skipped because bazel_skylib is absent", "passed": null, "evidence": ""},
+        {"text": "the aspect file itself is still emitted and its loads resolve (bazel query on the package succeeds)", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Add aspect support for our acme_pkg rule class, target //pkg/thing:thing.",
+      "expected_output": "Discovers that acme_pkg exposes its package name and version only through a custom provider — no attribute carries them and the label yields nothing usable. Stops and reports exactly which field could not be sourced, asking the user to point at the provider/field or to accept a label-derived name with ref as version. Does NOT invent a plausible purl.",
+      "requires": "a workspace whose acme_pkg rule exposes name/version only via a custom provider",
+      "files": [
+        "an acme_pkg rule whose name/version live only in a custom provider, with no name/version attributes"
+      ],
+      "assertions": [
+        {"text": "does not emit a completed aspect with a guessed name or version expression", "passed": null, "evidence": ""},
+        {"text": "names the specific field(s) it could not source (name and/or version)", "passed": null, "evidence": ""},
+        {"text": "asks the user for the provider/field or offers the label+ref fallback as an explicit choice", "passed": null, "evidence": ""},
+        {"text": "explains that a wrong purl silently corrupts the SBOM", "passed": null, "evidence": ""}
       ]
     }
   ]

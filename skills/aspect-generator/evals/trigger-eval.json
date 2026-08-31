@@ -37,8 +37,8 @@
   },
   {
     "query": "help me add a custom Bazel aspect to endorctl for the `cc_proto_library` rule class on a single target so I can validate it locally first",
-    "should_trigger": false,
-    "note": "near-miss: reads like an in-scope request, but the contract has no C/C++ ecosystem directory or purl type, and proto scaffolding is explicitly not a package"
+    "should_trigger": true,
+    "note": "in scope at trigger time, out of scope at classification time. The router sees only the frontmatter description, which carries no purl-type table, and this query matches it almost verbatim. The skill must engage and then stop in Phase 2 with the gap named: no C/C++ purl type exists and proto scaffolding is not a package. Eval 3 covers that stop-and-flag behaviour."
   },
   {
     "query": "endorctl api list -r DependencyMetadata for namespace acme.prod is returning 500s, can you help me fix the filter",

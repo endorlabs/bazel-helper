@@ -38,25 +38,44 @@ def _dep_list(pv, field):
 
 # A PackageVersionDependency wraps its coordinates in a per-ecosystem block
 # (e.g. {"maven": {"group_id": ..., "artifact_id": ...}}), so there is no top-level "name".
-_ECOSYSTEM_KEYS = ("maven", "go", "npm", "pypi", "cargo", "swift", "nuget", "gem", "hex")
+# These are the oneof field names of PackageVersionDependency.native_dependency.
+_ECOSYSTEM_KEYS = (
+    "maven", "go", "cargo", "pypi", "npm", "gem", "nuget", "packagist",
+    "githubaction", "cocoapod", "hugging_face", "c", "swift", "conan",
+)
+
+_NAME_FIELDS = ("group_id", "artifact_id", "package", "name", "crate", "module")
+
+# The key MUST carry the version. Each spec names it differently, and several carry a constraint
+# rather than a resolved version. Keying on the coordinate alone makes a dep pinned to the injected
+# `ref` and the same dep at its real version collapse into one entry, so the "missing version
+# source" failure mode this script exists to surface would report identical.
+_VERSION_FIELDS = ("version", "version_constraints", "version_constraint", "revision")
+
+
+def _first(d, fields):
+    for f in fields:
+        if d.get(f):
+            return str(d[f])
+    return ""
 
 
 def _dep_key(d):
     if not isinstance(d, dict):
         return str(d)
-    for k in ("name", "package", "purl"):
-        if d.get(k):
-            return str(d[k])
+    if d.get("purl"):
+        return str(d["purl"])  # a purl already encodes the version
     for eco in _ECOSYSTEM_KEYS:
         block = d.get(eco)
         if isinstance(block, dict):
-            parts = [
-                block.get("group_id"), block.get("artifact_id"), block.get("package"),
-                block.get("name"), block.get("crate"), block.get("module"),
-            ]
-            coord = ":".join(str(x) for x in parts if x)
+            coord = ":".join(str(block[f]) for f in _NAME_FIELDS if block.get(f))
             if coord:
-                return "{}:{}".format(eco, coord)
+                version = _first(block, _VERSION_FIELDS)
+                return "{}:{}@{}".format(eco, coord, version) if version else "{}:{}".format(eco, coord)
+    name = _first(d, ("name", "package"))
+    if name:
+        version = _first(d, _VERSION_FIELDS)
+        return "{}@{}".format(name, version) if version else name
     return json.dumps(d, sort_keys=True)
 
 

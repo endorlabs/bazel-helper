@@ -66,11 +66,12 @@ def _compute_package_version_name(label_str):
 def _to_iterable(obj):
     """Normalize an attribute value to something iterable.
 
-    Uses a DENYLIST, not an allowlist: label attributes come in several container shapes and a
-    missed container gets wrapped as `[container]`, whose single element then fails the `Target`
-    check in `_collect_dependency_files` and is dropped silently. `attr.label_keyed_string_dict`
-    (e.g. the link attrs of `npm_package_store`) is the case that matters — iterating the dict
-    yields its Target keys. Mirrors `shared/utils.bzl` in the Endor monorepo.
+    The container types are an ALLOWLIST, so anything outside the tuple below is wrapped as
+    `[obj]`, and that single element then fails the `Target` check in `_collect_dependency_files`
+    and is dropped silently. Adding a new container shape means adding it here as well.
+    `attr.label_keyed_string_dict` (e.g. the link attrs of `npm_package_store`) is the case that
+    matters, because iterating the dict yields its Target keys. Mirrors `shared/utils.bzl` in the
+    Endor monorepo.
     """
     if not obj:
         return []

@@ -153,16 +153,24 @@ the user why.
    (`internal purl label`) and exits non-zero if nothing was collected. Bogus purls
    (`pkg:maven/:launcher`) ⇒ kind gate or coordinate check too loose; far fewer nodes than expected
    ⇒ missing edge attr; uniform `@<ref>` versions on third-party ⇒ missing version source.
-3. **Inventory diff** — the check that catches silent graph truncation. Print the difference, don't
-   just assert it:
+3. **Inventory diff** — the check that catches silent graph truncation. Print the difference, do
+   not just assert it. Run `collect_bom.py` to a file and check its status first: piping it
+   straight into `cut` discards the non-zero exit from step 2, and an empty collection then reports
+   the whole inventory as dropped instead of failing.
    ```bash
    scripts/inventory.sh <target> | sed 's/.*label=//' | sort -u > /tmp/inv.txt
-   python3 scripts/collect_bom.py /tmp/bep.json | cut -f3 | sort -u > /tmp/emitted.txt
+   python3 scripts/collect_bom.py /tmp/bep.json > /tmp/bom.tsv || {
+     echo "collect_bom failed: nothing was emitted, fix that before reading the diff" >&2
+     exit 1
+   }
+   cut -f3 /tmp/bom.tsv | sort -u > /tmp/emitted.txt
    comm -23 /tmp/inv.txt /tmp/emitted.txt     # reached but not emitted
    ```
    Show the user that `(inventory − emitted)` set with **one line of justification per label**. Any
    real dependency in there means widen `_PACKAGE_KINDS`, relax the coordinate check, or add an
-   allowlist. Note hidden nodes are emitted (empty purl), so they appear on the emitted side.
+   allowlist. Note every reachable node is emitted (non-package kinds hidden, with an empty purl).
+   A correctly generated aspect leaves this set empty. A non-empty set means the probe reached a
+   node the aspect never visited.
 4. **Test** (if skylib found):
    `bazel test //.endorctl/aspects/custom/{ecosystem}/{rule_class}:{rule_class}_test`.
 5. **(Optional) PackageVersion diff vs a normal scan** — scan once with the custom aspect and once

@@ -34,9 +34,14 @@ fi
 # The kind field is NOT restricted to [a-z_]: real rule kinds contain digits and capitals
 # (py3_image, Fileset). Constraining it would drop those nodes from the ledger silently, which
 # defeats the point -- a dropped node is then absent from both sides of the Phase-4 diff.
+# The label is normalized to the `@@//` form here, because the Phase-4 diff compares this ledger
+# against `original_label` in the emitted JSON, which the aspect passes through
+# normalize_label_str. Bazel prints workspace labels as `//x` or `@//x` outside bzlmod, so without
+# this every internal node would look like a drop and bury the real ones.
 COUNT=0
 if OUT="$(grep -oE 'ENDOR_DISCOVERY\|kind=[^|]+\|name=[^|]+\|label=[^ ]+' "$LOG" \
   | sed 's/.*ENDOR_DISCOVERY|//' \
+  | sed -e 's#|label=@//#|label=@@//#' -e 's#|label=//#|label=@@//#' \
   | sort -u)" && [ -n "$OUT" ]; then
   printf '%s\n' "$OUT"
   COUNT=$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')

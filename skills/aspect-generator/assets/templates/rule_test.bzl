@@ -38,6 +38,16 @@ def _version_test(ctx):
     env = unittest.begin(ctx)
 
     # >>> FILL: real version attribute value.
+    #
+    # >>> FILL (golang ecosystem ONLY): rule.bzl's golang FILL gives `_extract_version` a third
+    #     parameter, `json_go_mod`. Both calls below must gain it or the generated test fails to
+    #     analyse. Use a real module map, for example:
+    #       extract_version_for_test(
+    #           struct(importpath = "github.com/example/pkg"),
+    #           "local",
+    #           '{"github.com/example/pkg": "v1.2.3"}',
+    #       )  # -> "v1.2.3", resolved by walking the import path up to a module key
+    #     and pass "{}" for the case that must fall back to the injected ref.
     asserts.equals(
         env,
         "1.2.3",

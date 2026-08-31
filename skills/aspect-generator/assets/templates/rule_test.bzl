@@ -11,6 +11,7 @@ load(
     ":{RULE_CLASS}.bzl",
     "extract_name_for_test",
     "extract_version_for_test",
+    "has_real_coordinate_for_test",
     "name_from_label_for_test",
 )
 
@@ -37,6 +38,16 @@ def _version_test(ctx):
     env = unittest.begin(ctx)
 
     # >>> FILL: real version attribute value.
+    #
+    # >>> FILL (golang ecosystem ONLY): rule.bzl's golang FILL gives `_extract_version` a third
+    #     parameter, `json_go_mod`. Both calls below must gain it or the generated test fails to
+    #     analyse. Use a real module map, for example:
+    #       extract_version_for_test(
+    #           struct(importpath = "github.com/example/pkg"),
+    #           "local",
+    #           '{"github.com/example/pkg": "v1.2.3"}',
+    #       )  # -> "v1.2.3", resolved by walking the import path up to a module key
+    #     and pass "{}" for the case that must fall back to the injected ref.
     asserts.equals(
         env,
         "1.2.3",
@@ -52,6 +63,29 @@ def _version_test(ctx):
 
     return unittest.end(env)
 
+def _coordinate_test(ctx):
+    env = unittest.begin(ctx)
+
+    # >>> FILL: use a real tooling node and a real package node from the Phase-1 dump. This gate is
+    # what keeps build tooling out of the SBOM, and getting it wrong is silent — too strict hides
+    # real packages, too loose emits `pkg:.../:launcher`-style noise.
+    asserts.false(
+        env,
+        has_real_coordinate_for_test(struct(), "zip", "@@maven//:zip"),
+        "an external node whose name came only from the label fallback is tooling, not a package",
+    )
+    asserts.true(
+        env,
+        has_real_coordinate_for_test(
+            struct(importpath = "github.com/example/pkg"),
+            "github.com/example/pkg",
+            "@@repo//x:y",
+        ),
+        "a node carrying an attribute-sourced coordinate is a real package",
+    )
+
+    return unittest.end(env)
+
 def _label_test(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, "server", name_from_label_for_test("@@//services/api:server"))
@@ -60,6 +94,7 @@ def _label_test(ctx):
 
 name_test = unittest.make(_name_test)
 version_test = unittest.make(_version_test)
+coordinate_test = unittest.make(_coordinate_test)
 label_test = unittest.make(_label_test)
 
 def {RULE_CLASS}_test_suite(name):
@@ -67,5 +102,6 @@ def {RULE_CLASS}_test_suite(name):
         name,
         name_test,
         version_test,
+        coordinate_test,
         label_test,
     )

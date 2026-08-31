@@ -49,10 +49,14 @@ def emitted_files(bep_path):
 
 def main(bep_path):
     nodes = set()
-    for fp in sorted(emitted_files(bep_path)):
+    unreadable = 0
+    paths = sorted(emitted_files(bep_path))
+    for fp in paths:
         try:
-            d = json.load(open(fp))
+            with open(fp) as fh:
+                d = json.load(fh)
         except (OSError, json.JSONDecodeError):
+            unreadable += 1
             continue
         nodes.add((bool(d.get("internal")), d.get("purl") or "(empty)", d.get("original_label", "")))
 
@@ -60,10 +64,24 @@ def main(bep_path):
         print(f"{internal}\t{purl}\t{label}")
 
     empties = [n for n in nodes if n[1] == "(empty)"]
-    print(f"\n# {len(nodes)} unique nodes emitted; {len(empties)} with empty purl", file=sys.stderr)
+    print(f"\n# {len(nodes)} unique nodes emitted; {len(empties)} with empty purl "
+          f"(hidden nodes); {len(paths)} output files seen, {unreadable} unreadable",
+          file=sys.stderr)
+
+    # An empty result is a failure, not a pass: it usually means the BEP has bytestream:// URIs
+    # (missing --nobuild_event_json_file_path_conversion) or a remote build never materialised the
+    # files locally. Exiting 0 here would let the Phase-4 completeness gate pass vacuously.
+    if not nodes:
+        print("# ERROR: no dependency nodes collected. Check that the build ran with "
+              "--output_groups=endor_sca_info and --nobuild_event_json_file_path_conversion, "
+              "and that the aspect emitted *_resolved_dependencies.json outputs.", file=sys.stderr)
+        return 1
+    if unreadable:
+        print(f"# WARNING: {unreadable} emitted file(s) could not be read.", file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: collect_bom.py <build_event_json_file>")
-    main(sys.argv[1])
+    sys.exit(main(sys.argv[1]))

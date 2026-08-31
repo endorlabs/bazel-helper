@@ -154,9 +154,15 @@ target node not found with labels @@//path/to:target or @@//path/to
 ```
 
 So the target's own rule class must stay in `_PACKAGE_KINDS`, and the coordinate check must never
-gate the root out. A **hidden** root node satisfies this search (it happens before hidden nodes are
-expanded), so `hide = true` is the safe outcome for a root with no coordinate — emitting no node is
-not.
+gate the root out. A **hidden** root does NOT satisfy this search. `MergeDependencyGraph` drops
+every node whose `hide` is true, and the surviving list is what the label search iterates, so a
+hidden root fails with the same error as an absent one. The root must be emitted with
+`hide = false`.
+
+Two consequences for the generated aspect. The coordinate gate must hide only external nodes,
+because a scanned target is always workspace-internal. The kind gate must not be the one thing
+standing between the root and the scan, because a hand-filled `_PACKAGE_KINDS` that omits the
+root's kind produces no root node at all.
 
 ## 7. Purl types
 

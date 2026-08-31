@@ -13,6 +13,7 @@ FILL markers (>>>) show what the skill must customize per rule class. Delete the
 #     `--bazel-aspect-package` / ENDOR_SCAN_BAZEL_ASPECT_PACKAGE can move it (e.g. `@//aspects`
 #     ⇒ `@//aspects/custom/common`). endorctl still finds the aspect by the label it computes from
 #     that root, so a stale path here fails at load time with "must have a corresponding package".
+load("@//.endorctl/aspects/custom/common:provider.bzl", "EndorDependencyInfo")
 load(
     "@//.endorctl/aspects/custom/common:utils.bzl",
     "collect_depsets_from_all_attrs",
@@ -22,7 +23,6 @@ load(
     "is_internal_target",
     "normalize_label_str",
 )
-load("@//.endorctl/aspects/custom/common:provider.bzl", "EndorDependencyInfo")
 
 # >>> FILL: the PURL TYPE — NOT the ecosystem directory name. They differ for most ecosystems:
 #     directory `java`/`scala`/`kotlin` -> "maven"      directory `python`     -> "pypi"
@@ -37,13 +37,13 @@ _ECOSYSTEM = "{PURL_TYPE}"
 #     attr_aspects=["*"] runs this impl on EVERY reachable node, you must gate it: list the
 #     package-producing kinds from the Phase-1 dump (the target's own kind PLUS the library/
 #     import/store kinds it reaches, e.g. go_library, jvm_import, npm_package_store). Everything
-#     else (toolchains, filegroup, cc_*, *_toolchain, internal scaffolding) is skipped, so the
-#     SBOM isn't polluted with bogus packages like `mvn://:launcher`.
+#     else (toolchains, filegroup, cc_*, *_toolchain, internal scaffolding) is emitted hidden and
+#     dropped by endorctl, so the SBOM is not polluted with bogus packages like `mvn://:launcher`.
 #
-#     KEEP the scanned target's own rule class in this list. endorctl searches the emitted nodes
-#     for the scanned target's label and hard-fails the scan with
+#     KEEP the scanned target's own rule class in this list. A kind outside this list is emitted
+#     hidden, and endorctl drops hidden nodes before it searches the emitted nodes for the scanned
+#     target's label, so leaving the root's kind out hard-fails the scan with
 #       "target node not found with labels @@//pkg:target or @@//pkg"
-#     if it is absent.
 _PACKAGE_KINDS = ["{RULE_CLASS}"]
 
 # >>> FILL: attributes that hold dependency labels (the graph edges), covering EVERY kind in
@@ -127,29 +127,39 @@ def _impl(target, ctx):
     # would be quadratic over the graph.
     transitive_depsets = collect_depsets_from_all_attrs(ctx.rule.attr)
 
-    # Kind gate: attr_aspects=["*"] runs this on every reachable node, so emit a package node only
-    # for real package kinds. Skipped nodes still pass their children's files through.
-    if ctx.rule.kind not in _PACKAGE_KINDS:
-        return [OutputGroupInfo(endor_sca_info = depset(transitive = transitive_depsets))]
-
     label_str = normalize_label_str(str(ctx.label))
     internal = is_internal_target(label_str)
-
-    name = _extract_name(ctx.rule.attr, label_str)
-    version = _extract_version(ctx.rule.attr, ctx.attr.ref)
 
     dependencies = []
     for attr_name in _EDGE_ATTRS:
         dependencies += get_dependency_list(getattr(ctx.rule.attr, attr_name, []))
 
-    # An external node of a package kind that carries no coordinate of its own is build tooling,
-    # not a dependency. Emit it HIDDEN rather than emitting nothing: endorctl expands a hidden node
-    # into its dependencies and rewires its importers (resolveSkippedDeps), so the real packages
-    # underneath stay reachable. Emitting no node at all would leave the parent's edge dangling and
-    # orphan that whole subtree. First-party targets legitimately have no coordinate — they are
-    # real nodes, versioned by the injected `ref`.
-    hide = not internal and not _has_real_coordinate(ctx.rule.attr, name, label_str)
-    purl = "" if hide else create_purl(_ECOSYSTEM, name, version)
+    # Two independent reasons a reachable node is not a package: its kind is not a package kind
+    # (toolchain, filegroup, cc_*, alias), or it is an external node of a package kind carrying no
+    # coordinate of its own (rules_jvm_external ships helpers as java_binary/jvm_import). Either
+    # way the node is emitted HIDDEN and KEEPS ITS EDGES, never omitted. endorctl expands a hidden
+    # node into its dependencies and rewires its importers (resolveSkippedDeps), so the packages
+    # underneath stay reachable, and it drops hidden nodes from the final graph anyway.
+    #
+    # Omitting the node instead would leave the parent's edge pointing at a label with no node and
+    # orphan that subtree. Always emitting costs one small file per reachable node and removes that
+    # whole class of truncation.
+    #
+    # This does NOT rescue the scanned target. endorctl drops hidden nodes before it searches for
+    # the root's label, so a root that lands in this branch fails exactly like an absent one. The
+    # root's own kind must be in _PACKAGE_KINDS. No aspect can detect which node is the root, so
+    # that requirement is the author's to meet -- see endorctl-contract.md section 6.
+    if ctx.rule.kind not in _PACKAGE_KINDS:
+        hide = True
+        purl = ""
+    else:
+        name = _extract_name(ctx.rule.attr, label_str)
+        version = _extract_version(ctx.rule.attr, ctx.attr.ref)
+
+        # First-party targets legitimately have no coordinate. They are real nodes, versioned by
+        # the injected `ref`, and must never be hidden: the scanned target is always internal.
+        hide = not internal and not _has_real_coordinate(ctx.rule.attr, name, label_str)
+        purl = "" if hide else create_purl(_ECOSYSTEM, name, version)
 
     provider = EndorDependencyInfo(
         original_label = label_str,

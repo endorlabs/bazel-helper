@@ -17,7 +17,9 @@ DISCOVERY_PKG="${2:-//.endorctl/aspects/custom/_discovery}"
 # Keep the build log so a failing probe reports the actual Bazel error instead of printing
 # nothing: with `set -o pipefail`, piping bazel straight into grep turns any failure (and any
 # successful-but-empty run) into a silent non-zero exit.
-LOG="$(mktemp -t endor-discovery)"
+# The template needs trailing X's: GNU mktemp rejects one without them, which under `set -e`
+# aborts the script before bazel runs. BSD mktemp accepts it, so the gap only shows on Linux.
+LOG="$(mktemp "${TMPDIR:-/tmp}/endor-discovery.XXXXXX")"
 trap 'rm -f "$LOG"' EXIT
 
 if ! bazel build "$TARGET" \

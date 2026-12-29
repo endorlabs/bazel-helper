@@ -23,6 +23,11 @@ unsupported, this skill:
 4. **Verifies** the result (kind-noise / completeness / version checks, and an optional rigorous
    `PackageVersion` diff against a normal scan).
 
+For JavaScript rules, the same aspect can also emit the files that endorctl needs for
+**reachability** (call graphs). A dry run then checks that every file the target ships was emitted, and
+fails hard if not. **Python reachability is work in progress** and not part of the skill yet. See
+`skills/aspect-generator/references/reachability.md`.
+
 ## Install
 
 You need [Claude Code](https://code.claude.com/docs), Python 3, `endorctl`, and a Bazel workspace that
@@ -43,7 +48,7 @@ The plugin is pinned to release tags — installs and updates track tagged versi
 
 Open Claude Code in your Bazel workspace and name one target that uses the unsupported rule:
 
-> Add Endor aspect support for `//services/billing:billing`.
+> Add Endor aspect support for `//services/billing:billing`. I also want reachability.
 
 The skill shows you the `bazel` commands and asks before it runs them. It writes the aspect to
 `.endorctl/aspects/custom/`. Commit that folder, then scan with aspects turned on:
@@ -56,6 +61,9 @@ endorctl scan --use-bazel --use-bazel-aspects \
 Name your targets with `--bazel-include-targets` or `--bazel-targets-query`. By default, endorctl looks for
 `py_binary` and `java_binary` targets only.
 
+For JavaScript reachability, use endorctl v1.7.1302 or later, add `--bazel-beta-features`, and don't use
+`--quick-scan`.
+
 ## Layout
 
 ```
@@ -66,12 +74,13 @@ skills/aspect-generator/
 ├── SKILL.md                 # workflow + the endorctl contract (start here)
 ├── references/
 │   ├── endorctl-contract.md # hard requirements: filenames, exported symbol, params, output group
+│   ├── reachability.md      # call graph inputs: who uses them, contract, dry run, failures
 │   └── classification.md    # how to map attributes → name/version/edges, per-ecosystem caveats
 ├── assets/
-│   ├── common/              # self-contained provider.bzl + utils.bzl (copied into the workspace)
+│   ├── common/              # self-contained provider, utils and reachability .bzl (copied into the workspace)
 │   ├── discovery/           # the `*`-traversing probe aspect
 │   └── templates/           # rule.bzl / rule_test.bzl / BUILD.bazel templates
-├── scripts/                 # inventory.sh, collect_bom.py, diff_pv.py (verification helpers)
+├── scripts/                 # inventory.sh, collect_bom.py, diff_pv.py, reachability_dry_run.sh
 └── evals/                   # behavioral evals + description-triggering eval set
 ```
 

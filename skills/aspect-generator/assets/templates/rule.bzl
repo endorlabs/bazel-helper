@@ -24,6 +24,14 @@ load(
     "normalize_label_str",
 )
 
+# >>> OPTIONAL (reachability, `javascript` directory ONLY): every block marked
+#     "OPTIONAL (reachability)" goes together. Uncomment and fill all of them, or delete all of them.
+#     Read references/reachability.md first. Keep the load path in step with the two above.
+# load(
+#     "@//.endorctl/aspects/custom/common:reachability.bzl",
+#     "get_js_reachability_files",
+# )
+
 # >>> FILL: the PURL TYPE — NOT the ecosystem directory name. They differ for most ecosystems:
 #     directory `java`/`scala`/`kotlin` -> "maven"      directory `python`     -> "pypi"
 #     directory `rust`                  -> "cargo"      directory `javascript` -> "npm"
@@ -46,11 +54,23 @@ _ECOSYSTEM = "{PURL_TYPE}"
 #       "target node not found with labels @@//pkg:target or @@//pkg"
 _PACKAGE_KINDS = ["{RULE_CLASS}"]
 
+# >>> FILL: kinds from _PACKAGE_KINDS that are third-party although their label is in this workspace.
+#     A label only shows where a target is declared. rules_js declares npm packages in the workspace:
+#     use ["npm_package_store_internal", "npm_package_internal"] and see references/classification.md.
+#     Most rulesets need nothing here.
+_THIRD_PARTY_KINDS = []
+
 # >>> FILL: attributes that hold dependency labels (the graph edges), covering EVERY kind in
 #     _PACKAGE_KINDS — not just the binary's. Missing an edge attr that links transitive nodes
 #     (e.g. the deps of npm_package_store) silently under-collects the graph. Inspect the Phase-1
 #     dump of each package kind; common names: deps, embed, exports, runtime_deps, compilers, data.
 _EDGE_ATTRS = ["deps"]
+
+# >>> OPTIONAL (reachability): the attributes that lead to code the target runs, for EVERY kind on the
+#     way to that code, wrappers included. This is neither `*` (compilers and toolchains would enter the
+#     call graph) nor _EDGE_ATTRS (an edge can matter for the SBOM and ship no code). A missing entry
+#     hides reachable functions; scripts/reachability_dry_run.sh finds it.
+# _RUNTIME_ATTRS = ["deps", "data", "srcs"]
 
 def _name_from_label(label_str):
     """Fallback package name: the last segment of the label with the @@//... prefix stripped."""
@@ -128,7 +148,7 @@ def _impl(target, ctx):
     transitive_depsets = collect_depsets_from_all_attrs(ctx.rule.attr)
 
     label_str = normalize_label_str(str(ctx.label))
-    internal = is_internal_target(label_str)
+    internal = is_internal_target(label_str) and ctx.rule.kind not in _THIRD_PARTY_KINDS
 
     dependencies = []
     for attr_name in _EDGE_ATTRS:
@@ -178,6 +198,12 @@ def _impl(target, ctx):
     )
     ctx.actions.write(output = output_file, content = json.encode(provider))
 
+    # >>> OPTIONAL (reachability): return this INSTEAD of the last statement. Every node must return the
+    #     group, also hidden ones, or the files below it are lost.
+    # return [OutputGroupInfo(
+    #     endor_sca_info = depset(direct = [output_file], transitive = transitive_depsets),
+    #     endor_reachability_info = get_js_reachability_files(target, ctx, _RUNTIME_ATTRS),
+    # )]
     return [OutputGroupInfo(endor_sca_info = depset(
         direct = [output_file],
         transitive = transitive_depsets,
@@ -204,3 +230,6 @@ extract_name_for_test = _extract_name
 extract_version_for_test = _extract_version
 name_from_label_for_test = _name_from_label
 has_real_coordinate_for_test = _has_real_coordinate
+
+# >>> OPTIONAL (reachability): used by {RULE_CLASS}_reachability_test.bzl.
+# RUNTIME_ATTRS_FOR_TEST = _RUNTIME_ATTRS

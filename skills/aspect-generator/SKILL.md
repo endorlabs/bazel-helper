@@ -2,11 +2,13 @@
 name: aspect-generator
 description: >-
   Builds Endor Labs custom Bazel SCA aspects so endorctl can resolve dependencies for rule classes
-  it doesn't natively support. Use when a `bazel`/`endorctl` scan fails to produce an SBOM for a
+  it doesn't natively support, and optionally emit the call graph inputs for reachability (JavaScript
+  only). Use when a `bazel`/`endorctl` scan fails to produce an SBOM for a
   target because its rule class is unsupported, when someone asks to "add aspect support for
   <rule>", "write a custom aspect", "support a custom Bazel rule in endorctl", "generate
   dependency_metadata for a Bazel rule", asks for an aspect that doesn't rely on
-  `external_target_json`, or mentions `.endorctl/aspects/custom` — also when treating an
+  `external_target_json`, wants reachability, call graphs or reachable functions for a custom Bazel
+  rule or aspect (`endor_reachability_info`), or mentions `.endorctl/aspects/custom` — also when treating an
   open-source ruleset as custom.
 ---
 
@@ -57,8 +59,9 @@ Aspect scanning is opt-in: the files are only used by `endorctl scan --use-bazel
 
 ### Phase 0 — Install the common library
 
-Copy `assets/common/` to `.endorctl/aspects/custom/common/` if not present. These three files
-(`provider.bzl`, `utils.bzl`, `BUILD.bazel`) are reused verbatim by every generated aspect.
+Copy `assets/common/` to `.endorctl/aspects/custom/common/` if not present. These files
+(`provider.bzl`, `utils.bzl`, `BUILD.bazel`, and `reachability.bzl` for Phase 3b) are reused verbatim by
+every generated aspect.
 
 ### Phase 1 — Discover the rule class and its attributes
 
@@ -87,8 +90,7 @@ the target itself and one `ENDOR_DISCOVERY_RULE_ATTR` dump. If it is empty, re-r
 - **Build the unique node inventory** — `scripts/inventory.sh <target> > /tmp/inventory.txt` dumps
   the dedup'd set of every node reached. This is your completeness ledger for Phase 4.
 
-Once Phase 4 is done, delete `.endorctl/aspects/custom/_discovery/` — it is a temporary probe, not
-part of the deliverable.
+Keep `_discovery/` until the end of Phase 4, which uses it again.
 
 ### Phase 2 — Classify the attributes
 
@@ -101,6 +103,8 @@ caveats** — read them, they encode real failures observed against normal scans
   Keep the target's own kind in this list — see contract requirement 5.
 - **name** → an `importpath`/`crate_name`/`module_name` attr, a `maven_coordinates` tag, a `package`
   attr, or parsed from the label.
+- **third-party kinds** → `_THIRD_PARTY_KINDS`: package kinds whose label is in the workspace although
+  they are third-party. Needed for npm packages in rules_js; see `references/classification.md`.
 - **version** → a `version`/`tag`/`commit`/`strip_prefix` attr, else the injected `ref` for
   first-party. If it lives only on a repository rule, use the injected map (`json_go_mod` for
   golang) or flag the gap.
@@ -122,8 +126,8 @@ gap rather than guessing a wrong purl.
 From `assets/templates/`, generate into `.endorctl/aspects/custom/{ecosystem}/{rule_class}/`:
 
 - `{rule_class}.bzl` from `rule.bzl` — fill in `_ECOSYSTEM` (the **purl type**), `_PACKAGE_KINDS`,
-  the name/version expressions, `_has_real_coordinate`, and `_EDGE_ATTRS`. For golang also declare
-  the `json_go_mod` attr **and** swap `_extract_version` for the `json_go_mod` walk-up, threading
+  `_THIRD_PARTY_KINDS`, the name/version expressions, `_has_real_coordinate`, and `_EDGE_ATTRS`. For
+  golang also declare the `json_go_mod` attr **and** swap `_extract_version` for the `json_go_mod` walk-up, threading
   `ctx.attr.json_go_mod` in from `_impl` — declaring the attr alone leaves every external dep
   pinned to `ref`. Both `load()` paths must match wherever Phase 0 installed `common/`.
 - `{rule_class}_test.bzl` from `rule_test.bzl` — assert the pure extraction functions produce the
@@ -137,11 +141,22 @@ From `assets/templates/`, generate into `.endorctl/aspects/custom/{ecosystem}/{r
 test** — emit the aspect plus a BUILD file with the `load` and `test_suite` lines deleted — and tell
 the user why.
 
+### Phase 3b — Reachability (optional, JavaScript only)
+
+Do this when the user asks for reachability or call graphs, also for an aspect that exists already. If
+they asked only for SCA on a JavaScript rule, offer it in one line and do not add it.
+
+**Read `references/reachability.md` first.** Its section 1 says whether endorctl will use the output at
+all. For other languages it will not, and **Python is work in progress**: tell the user **before**
+writing code, and stop. Otherwise fill the `OPTIONAL (reachability)` blocks of `rule.bzl`.
+Without reachability, delete those blocks.
+
 ### Phase 4 — Verify
 
 1. **Analysis + emit** — run the real aspect with BEP on, so the next step sees exactly what *this*
    build emitted (not stale `bazel-bin`):
    ```bash
+   set -o pipefail   # or `tail` hides a failed build
    bazel build <target> \
      --aspects=//.endorctl/aspects/custom/{ecosystem}/{rule_class}:{rule_class}.bzl%endor_resolve_dependencies \
      --output_groups=endor_sca_info \
@@ -150,7 +165,9 @@ the user why.
    ```
    (add `--aspects_parameters=json_go_mod={}` for golang.)
 2. **Completeness/noise** — `python3 scripts/collect_bom.py /tmp/bep.json` lists every emitted node
-   (`internal purl label`) and exits non-zero if nothing was collected. Bogus purls
+   (`internal purl label`). It exits non-zero if nothing was collected, or if one package is reported
+   both as first-party and as third-party. Read the `(empty)` rows: those nodes are hidden, and a real
+   package among them is lost. Bogus purls
    (`pkg:maven/:launcher`) ⇒ kind gate or coordinate check too loose; far fewer nodes than expected
    ⇒ missing edge attr; uniform `@<ref>` versions on third-party ⇒ missing version source.
 3. **Inventory diff** — the check that catches silent graph truncation. Print the difference, do
@@ -177,6 +194,24 @@ the user why.
    with `custom/` renamed aside (OSS aspects), fetch each `PackageVersion`
    (`endorctl api get -r PackageVersion --uuid <id> -n <ns> -a <api> -o json`), then
    `python3 scripts/diff_pv.py custom.json oss.json` (exits non-zero when they differ).
+
+6. **Reachability dry run** (required after Phase 3b):
+   ```bash
+   scripts/reachability_dry_run.sh <target> \
+     //.endorctl/aspects/custom/{ecosystem}/{rule_class}:{rule_class}.bzl%endor_resolve_dependencies \
+     js
+   ```
+   **It fails hard.** On a non-zero exit, stop: tell the user which step failed, the evidence, what it
+   means for a scan, and whether SCA alone still builds. Do not hand off reachability until the whole dry
+   run passes, and never weaken the check to get there. endorctl itself hides this failure by building
+   again with SCA only, so nobody else will report it. Fixes: `references/reachability.md`, section 5.
+
+7. **Clean up** — delete `.endorctl/aspects/custom/_discovery/`. It is a probe, not a deliverable.
+
+At hand-off, give a scan command that names the target with `--bazel-include-targets=<target>`. By default
+endorctl looks for `py_binary` and `java_binary` targets only, and skips every other rule class.
+
+When reachability passed, the scan also needs `--bazel-beta-features` and no `--quick-scan`.
 
 Always show the user the exact `bazel` commands and confirm before running — they execute in the
 user's workspace.

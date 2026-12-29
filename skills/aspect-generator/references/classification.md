@@ -23,8 +23,30 @@ the patterns below as a starting point.
 | **edges**      | one or more label-list attributes pointing at dependencies                   |
 | **internal**   | the label form: `//`/`@//`/`@@//` ⇒ first-party; `@repo//` ⇒ external        |
 
-`internal` is handled for you by `is_internal_target(label_str)` in the common library — you rarely
-need to override it.
+`internal` is handled for you by `is_internal_target(label_str)` in the common library. The exception
+is a ruleset that declares third-party packages inside the workspace, as rules_js does: list those
+kinds in `_THIRD_PARTY_KINDS`, or lodash is reported as your own code.
+
+### npm packages in rules_js
+
+rules_js links every npm package into the workspace, through several kinds. endorctl's own aspect
+treats them like this, so do the same:
+
+| Kind | Label | `_PACKAGE_KINDS` | `_THIRD_PARTY_KINDS` |
+|---|---|---|---|
+| `npm_package_store_internal` | `//:.aspect_rules_js/node_modules/lodash@4.18.1` | yes | yes |
+| `npm_package_internal` | in the npm repository, or in the workspace with lifecycle hooks | yes | yes |
+| `npm_link_package_store` | `//:node_modules/lodash` | no, hidden | no |
+| `npm_package_store` | a link to a first-party npm package | no, hidden | no |
+
+- The hidden kinds keep their edges, so `_EDGE_ATTRS` needs `src` and `deps`. The `deps` of
+  `npm_package_store_internal` hold the transitive npm packages.
+- Name and version are the `package` and `version` attributes. Cut a peer suffix from the version:
+  `version.split("(")[0].split("_")[0]`.
+- `0.0.0` on a first-party package is the default of rules_js and not a real version. Use `ref`, and pass
+  `internal` into `_extract_version` to tell it from a third-party `0.0.0`.
+- `js_library` is a package kind. Leave `js_binary` out if the target reaches it only as a build tool.
+- Macros show up as kinds with an underscore, for example `_npm_package`. Take kinds from the dump.
 
 ## Name attribute, by ecosystem
 
@@ -39,7 +61,8 @@ need to override it.
 - **javascript / swift**: `package_name` / module name attr, else the label.
 
 When no attribute carries the name, use the label — `_name_from_label` in the template takes the last
-label segment, a reasonable default for first-party targets.
+label segment, a reasonable default for first-party targets. Two first-party targets may get the same
+purl this way. That is fine: endorctl names first-party nodes by their full label, not by the purl.
 
 ## Version attribute, by pattern
 
@@ -53,7 +76,8 @@ label segment, a reasonable default for first-party targets.
 
 List every attribute whose printed value is a list of labels pointing at dependencies. Typical:
 `deps`, `embed`, `compilers`, `exports`, `runtime_deps`, `srcs` (when srcs are targets, not files),
-`data` (sometimes). Put them all in `_EDGE_ATTRS`. Two distinct concerns, handled separately in the
+`data` (sometimes). An attribute that holds files for one kind and targets for another is fine:
+`get_dependency_list` drops source files. Put them all in `_EDGE_ATTRS`. Two distinct concerns, handled separately in the
 template:
 
 - **Graph edges** (the `dependencies` field) come only from `_EDGE_ATTRS` — be selective so the graph
@@ -158,10 +182,11 @@ inventory of every node the `*` traversal reached — keyed by label — from th
 scripts/inventory.sh <target> > /tmp/inventory.txt
 ```
 
-Diff it against the labels your aspect emitted (`original_label` in the produced JSON). Every node in
-`(inventory − emitted)` is something you *chose* to skip — eyeball that set and confirm each is
-genuinely non-package. If a real dependency is there, widen `_PACKAGE_KINDS`, relax the coordinate
-check, or add an explicit allowlist. The inventory makes "what got dropped" visible instead of
+Diff it against the labels your aspect emitted (`original_label` in the produced JSON). The template
+emits skipped nodes too, hidden and with an empty purl, so `(inventory − emitted)` must be empty. What
+you *chose* to skip are the `(empty)` rows of `collect_bom.py`: confirm that each is genuinely
+non-package. If a real dependency is there, widen `_PACKAGE_KINDS`, relax the coordinate check, or add
+an explicit allowlist. The inventory makes "what got dropped" visible instead of
 trusting the heuristics blindly.
 
 ## When you can't classify

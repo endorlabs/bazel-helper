@@ -14,3 +14,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files(["{RULE_CLASS}.bzl"])
 
 {RULE_CLASS}_test_suite(name = "{RULE_CLASS}_test")
+
+# >>> OPTIONAL (reachability): uncomment both, and move the load to the top of the file.
+# load(":{RULE_CLASS}_reachability_test.bzl", "{RULE_CLASS}_reachability_test_suite")
+# {RULE_CLASS}_reachability_test_suite(name = "{RULE_CLASS}_reachability_test")

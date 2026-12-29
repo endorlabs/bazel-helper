@@ -5,5 +5,6 @@ package(default_visibility = ["//visibility:public"])
 # the optional unittest target lives in each per-rule BUILD and is only emitted when skylib exists.
 exports_files([
     "provider.bzl",
+    "reachability.bzl",
     "utils.bzl",
 ])

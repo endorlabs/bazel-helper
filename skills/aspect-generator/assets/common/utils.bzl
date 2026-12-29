@@ -80,10 +80,14 @@ def _to_iterable(obj):
     return obj
 
 def _get_dependency_list(deps):
-    """Map a list of dependency Targets to their normalized label strings (the graph edges)."""
+    """Map a list of dependency Targets to their normalized label strings (the graph edges).
+
+    Targets that the aspect did not visit are left out. Those are source files, for example in `srcs`:
+    they have no node, so an edge to them would point at nothing.
+    """
     labels = []
     for dep in _to_iterable(deps):
-        if hasattr(dep, "label"):
+        if type(dep) == "Target" and OutputGroupInfo in dep and hasattr(dep[OutputGroupInfo], "endor_sca_info"):
             labels.append(_normalize_label_str(str(dep.label)))
     return labels
 

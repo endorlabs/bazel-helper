@@ -104,6 +104,8 @@ return [OutputGroupInfo(endor_sca_info = depset(
 ```
 
 - The group name is literally `endor_sca_info`.
+- A second group, `endor_reachability_info`, is optional and only for JavaScript. See
+  `reachability.md`.
 - `output_file` is a JSON `json.encode(EndorDependencyInfo(...))`.
 - **The file name must end in `_resolved_dependencies.json`.** With beta features enabled endorctl
   builds with `--remote_download_outputs=minimal` plus

@@ -79,5 +79,25 @@
   {
     "query": "endorctl isn't authenticating to staging \u2014 `token does not match user state`, how do I get a fresh token",
     "should_trigger": false
+  },
+  {
+    "query": "our custom js bundling rule shows deps in endor but no reachability, can the aspect emit the call graph inputs?",
+    "should_trigger": true
+  },
+  {
+    "query": "add endor_reachability_info to the aspect in .endorctl/aspects/custom/javascript/acme_js_binary",
+    "should_trigger": true
+  },
+  {
+    "query": "we need reachable functions for a proprietary bazel python rule in our endorctl scan",
+    "should_trigger": true
+  },
+  {
+    "query": "how do I read the reachable vs potentially reachable tags on an Endor finding?",
+    "should_trigger": false
+  },
+  {
+    "query": "reachability analysis is slow on our plain npm repo, no bazel, how do I speed up the endorctl scan?",
+    "should_trigger": false
   }
 ]

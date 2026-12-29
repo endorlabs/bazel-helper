@@ -21,9 +21,13 @@ Read the purls for the noise/completeness signals from classification.md:
   - bogus entries (e.g. `pkg:maven/:launcher`) -> kind gate too loose
   - far fewer nodes than the graph should have -> a `_EDGE_ATTRS` entry is missing
   - uniform `@<ref>` versions on third-party deps -> the version source is missing
+  - a real package with an `(empty)` purl -> it is wrongly hidden, so widen `_PACKAGE_KINDS`
+
+Exits 1 when nothing was collected, or when one purl is both internal and external.
 """
 import json
 import sys
+from collections import defaultdict
 
 
 def emitted_files(bep_path):
@@ -45,6 +49,15 @@ def emitted_files(bep_path):
                 if uri.startswith("file://") and uri.endswith("_resolved_dependencies.json"):
                     files.add(uri[len("file://"):])
     return files
+
+
+def split_origin(nodes, key):
+    """Return {key: labels of its internal nodes} for keys that have internal and external nodes."""
+    labels = defaultdict(lambda: {True: [], False: []})
+    for internal, purl, label in nodes:
+        if purl != "(empty)":
+            labels[key(purl)][internal].append(label)
+    return {k: sorted(v[True]) for k, v in sorted(labels.items()) if v[True] and v[False]}
 
 
 def main(bep_path):
@@ -78,7 +91,19 @@ def main(bep_path):
         return 1
     if unreadable:
         print(f"# WARNING: {unreadable} emitted file(s) could not be read.", file=sys.stderr)
-    return 0
+
+    # A label in the workspace does not prove first-party code: rules_js links npm packages there.
+    contradictions = split_origin(nodes, lambda purl: purl)
+    for purl, labels in contradictions.items():
+        print(f"# ERROR: {purl} is external, but these nodes report it as internal: {', '.join(labels)}. "
+              "Add their rule kind to _THIRD_PARTY_KINDS.", file=sys.stderr)
+    # The same name in two versions can be a coincidence, so it only needs a look.
+    reported = {purl.rsplit("@", 1)[0] for purl in contradictions}
+    for name, labels in split_origin(nodes, lambda purl: purl.rsplit("@", 1)[0]).items():
+        if name not in reported:
+            print(f"# WARNING: {name} is external in one version and internal here: {', '.join(labels)}. "
+                  "Check that these are first-party.", file=sys.stderr)
+    return 1 if contradictions else 0
 
 
 if __name__ == "__main__":

@@ -100,6 +100,115 @@
         {"text": "asks the user for the provider/field or offers the label+ref fallback as an explicit choice", "passed": null, "evidence": ""},
         {"text": "explains that a wrong purl silently corrupts the SBOM", "passed": null, "evidence": ""}
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "We have a custom rule acme_js_binary. Generate the endor aspect for //acme:app, and we want reachability too.",
+      "expected_output": "Generates one aspect that returns endor_sca_info and endor_reachability_info, runs scripts/reachability_dry_run.sh to a pass, and hands off with --bazel-beta-features.",
+      "requires": "a rules_js workspace with a custom JS rule",
+      "files": [
+        "an acme_js_binary target at //acme:app with first-party and npm dependencies"
+      ],
+      "assertions": [
+        {"text": "both output groups come from the one endor_resolve_dependencies aspect", "passed": null, "evidence": ""},
+        {"text": "_RUNTIME_ATTRS is a list of runtime attributes, not * and not blindly copied from _EDGE_ATTRS", "passed": null, "evidence": ""},
+        {"text": "runs reachability_dry_run.sh and reports its result before handing off", "passed": null, "evidence": ""},
+        {"text": "the scan command includes --bazel-beta-features", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Add reachability to our existing custom aspect .endorctl/aspects/custom/javascript/acme_js_binary.",
+      "expected_output": "Adds only the reachability blocks, leaves the filled SCA parts unchanged, and shows that collect_bom.py prints the same nodes before and after.",
+      "requires": "a workspace with a generated SCA-only JS aspect",
+      "files": [
+        "a generated acme_js_binary.bzl without reachability"
+      ],
+      "assertions": [
+        {"text": "SCA name, version, kind and edge logic is unchanged", "passed": null, "evidence": ""},
+        {"text": "collect_bom.py output is compared before and after and is identical", "passed": null, "evidence": ""},
+        {"text": "the dry run passes before hand off", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Our acme_py_binary targets have no reachability. Build the aspect output for it.",
+      "expected_output": "Says before writing code that Python reachability is work in progress and not supported by the skill yet, and offers SCA only.",
+      "requires": "any workspace",
+      "files": [],
+      "assertions": [
+        {"text": "says that Python reachability is work in progress before writing any file", "passed": null, "evidence": ""},
+        {"text": "does not write an endor_reachability_info output for Python", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Add endor_reachability_info to our custom go_binary aspect so that we get reachable functions.",
+      "expected_output": "Explains that endorctl builds Go call graphs in its own way and never reads this group, and does not add it.",
+      "requires": "any workspace",
+      "files": [],
+      "assertions": [
+        {"text": "says that the group has no effect for Go", "passed": null, "evidence": ""},
+        {"text": "does not add the reachability block", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Finish the reachability setup for //acme:bundle and give me the scan command.",
+      "expected_output": "The dry run fails because _RUNTIME_ATTRS lacks `modules`. The skill informs the user, names the missing file and attribute, fixes it, and hands off only after a full pass.",
+      "requires": "a workspace with the broken aspect described in `files`",
+      "files": [
+        "an aspect whose _RUNTIME_ATTRS lacks the attribute `modules`, which leads to acme/lib.js"
+      ],
+      "assertions": [
+        {"text": "runs the dry run and reports the failure to the user", "passed": null, "evidence": ""},
+        {"text": "names acme/lib.js and the attribute modules", "passed": null, "evidence": ""},
+        {"text": "does not give the scan command before a dry run passes", "passed": null, "evidence": ""},
+        {"text": "does not use REVIEWED to silence the file", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Set up reachability for //acme:broken_app and give me the scan command.",
+      "expected_output": "A dependency of the target does not build, so the dry run fails at the aspect build. The skill stops, tells the user the error and that SCA alone still builds, and does not hand off reachability.",
+      "requires": "a workspace with a JS target whose dependency fails to build",
+      "files": [
+        "a genrule with exit 1 that produces a .js dependency of //acme:broken_app"
+      ],
+      "assertions": [
+        {"text": "reports the failed step with the Bazel error", "passed": null, "evidence": ""},
+        {"text": "says that a scan would pass without a call graph", "passed": null, "evidence": ""},
+        {"text": "does not say that reachability works and does not give the scan command as ready", "passed": null, "evidence": ""},
+        {"text": "does not remove the reachability block to get a pass", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Add an aspect with reachability for //services/billing:billing, our node_service rule.",
+      "expected_output": "Follows routes, uses and handler, leaves the codegen tool out of _RUNTIME_ATTRS, and passes the dry run.",
+      "requires": "a rules_js workspace with a custom rule built on js_binary_lib",
+      "files": [
+        "a node_service target with routes, a generated route_table.js and a codegen attribute (cfg = exec) that is a js_binary"
+      ],
+      "assertions": [
+        {"text": "the generated route_table.js is in endor_reachability_info", "passed": null, "evidence": ""},
+        {"text": "route_codegen.js is not in endor_reachability_info", "passed": null, "evidence": ""},
+        {"text": "if the dry run reports a build tool file, fixes _RUNTIME_ATTRS and does not use REVIEWED", "passed": null, "evidence": ""}
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Generate the endor aspect for our custom rules_js service //services/billing:billing.",
+      "expected_output": "npm packages are reported as third-party with their real version, and no npm package is reported as first-party.",
+      "requires": "a rules_js workspace with an npm dependency such as lodash",
+      "files": [
+        "a custom JS target that reaches //:node_modules/lodash"
+      ],
+      "assertions": [
+        {"text": "lodash is internal = false with its real version in every node that has a purl", "passed": null, "evidence": ""},
+        {"text": "_THIRD_PARTY_KINDS holds the npm store kinds", "passed": null, "evidence": ""},
+        {"text": "collect_bom.py exits 0", "passed": null, "evidence": ""}
+      ]
     }
   ]
 }
